@@ -12,23 +12,15 @@ Calxlands brings back Minecraft 1.17's terrain noise without the fix that hid th
 
 Use a new world, or go somewhere new: chunks that already exist don't change.
 
-## Bring them closer
+## Config
 
-Add a data pack to the world before its chunks generate. For Far Lands 1000 blocks out, make these two files:
+`plugins/calxlands/config.toml`, made on the first start. Restart to apply:
 
-`datapacks/farlands/pack.mcmeta`
+| Option | Default | What it does |
+| --- | --- | --- |
+| `start` | `12550816` | Blocks from 0 to the Far Lands, on X and Z in both directions, rounded down to a whole chunk |
 
-```json
-{"pack":{"description":"Calxlands settings","min_format":129,"max_format":129}}
-```
-
-`datapacks/farlands/data/calxlands/worldgen/density_function/start.json`
-
-```json
-1000
-```
-
-It can be anything from 16 to 1000000, and is rounded down to a whole chunk, so 1000 starts at 992.
+For Far Lands you can walk to, use `start = 1000`. It only changes chunks that haven't been generated yet.
 
 Structures are placed as if the Far Lands weren't there, so some end up buried or floating.
 

@@ -18,23 +18,13 @@ Put `calxlands.calcite` in the server's `plugins/` folder and restart. Use a new
 
 ## Config
 
-By default the Far Lands start 12,550,816 blocks from 0, on X and Z in both directions. To change that, use a data pack: Calcite doesn't let world generation read a plugin's config file.
+`plugins/calxlands/config.toml`, made on the first start. Restart to apply:
 
-Add a data pack to the world before its chunks generate. For Far Lands 1000 blocks out, make these two files:
+| Option | Default | What it does |
+| --- | --- | --- |
+| `start` | `12550816` | Blocks from 0 to the Far Lands, on X and Z in both directions, rounded down to a whole chunk |
 
-`datapacks/farlands/pack.mcmeta`
-
-```json
-{"pack":{"description":"Calxlands settings","min_format":129,"max_format":129}}
-```
-
-`datapacks/farlands/data/calxlands/worldgen/density_function/start.json`
-
-```json
-1000
-```
-
-It can be anything from 16 to 1000000, and is rounded down to a whole chunk, so 1000 starts at 992.
+For Far Lands you can walk to, use `start = 1000`. It only changes chunks that haven't been generated yet.
 
 Structures are placed as if the Far Lands weren't there, so some end up buried or floating.
 

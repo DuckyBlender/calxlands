@@ -1,30 +1,52 @@
 /// Calxlands: the Minecraft Far Lands. Past the border it swaps the terrain's shape for 1.17's
 /// overflowing noise, and the server adds its usual surface, caves, ores and trees on top.
 import calcite.{
-    AbiError, ChunkSection, REGISTRY_DENSITY_FUNCTION, STATUS_BAD_LAYOUT, WorldgenCtx,
+    AbiError, ChunkSection, GlobalCtx, REGISTRY_DENSITY_FUNCTION, STATUS_BAD_LAYOUT, WorldgenCtx,
 }
-import calcite.attrs.{override, plugin}
+import calcite.attrs.{config, override, plugin}
+import calcite.kit.{Part}
 import noise.{CELL, Noise, lerp}
 
 @plugin(id: "calxlands")
 pub struct Calxlands {
+    config: Config
+    border: Border
     far_lands: FarLands
 }
 
-// Where 1.17's Far Lands start, 12550824, down to a whole chunk.
-const DEFAULT_START: i32 = 12550816
+@config
+pub struct Config {
+    /// Blocks from 0 to the Far Lands, on X and Z in both directions, rounded down to a whole chunk.
+    /// Only chunks that haven't been generated yet change. Restart to apply.
+    pub start: i32 = 12550816
+}
 
 const SEA: i32 = 63
 // Where 1.17's terrain ends: air above.
 const TOP: i32 = 256
 
-// The border's distance from 0, in chunks. Worldgen can't read a plugin's config file but can
-// sample density functions, so the setting is a constant in a data pack:
-// `data/calxlands/worldgen/density_function/start.json`.
+// Worldgen can't read the config, but it can look up registry entries by name. So the border's
+// distance from 0, in chunks, is passed on as an entry for each bit that is set.
+const BITS: i32 = 21
+
+pub struct Border {}
+
+impl Part for Border {
+    fn part_load(ctx: GlobalCtx) ! AbiError {
+        let chunks = (try Config.get(ctx)).start.max(16).min(30000000) / 16
+        for bit in 0..BITS {
+            // Their contents are never read: 10, 0 is an empty NBT compound.
+            if chunks >> bit & 1 == 1 { _ = try ctx.registry_register(REGISTRY_DENSITY_FUNCTION, "border_{bit}", [10, 0]) }
+        }
+    }
+}
+
 fn border(ctx: WorldgenCtx) -> i32 {
-    let ok(start) = ctx.id_resolve(REGISTRY_DENSITY_FUNCTION, "calxlands:start") else return DEFAULT_START / 16
-    let ok(blocks) = ctx.worldgen_density(start, 0, 0, 0) else return DEFAULT_START / 16
-    return (i32.saturate(blocks) / 16).max(1)
+    var chunks = 0
+    for bit in 0..BITS {
+        if let ok(_) = ctx.id_resolve(REGISTRY_DENSITY_FUNCTION, "calxlands:border_{bit}") { chunks = chunks | (1 << bit) }
+    }
+    return chunks
 }
 
 // The first 1.17 noise cell of a chunk, along one axis. Past the border it's one that overflows.
