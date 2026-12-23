@@ -1,0 +1,79 @@
+/// Calxlands: the Minecraft Far Lands. Past the border it swaps the terrain's shape for 1.17's
+/// overflowing noise, and the server adds its usual surface, caves, ores and trees on top.
+import calcite.{
+    AbiError, ChunkSection, REGISTRY_DENSITY_FUNCTION, STATUS_BAD_LAYOUT, WorldgenCtx,
+}
+import calcite.attrs.{override, plugin}
+import noise.{CELL, Noise, lerp}
+
+@plugin(id: "calxlands")
+pub struct Calxlands {
+    far_lands: FarLands
+}
+
+// Where 1.17's Far Lands start, 12550824, down to a whole chunk.
+const DEFAULT_START: i32 = 12550816
+
+const SEA: i32 = 63
+// Where 1.17's terrain ends: air above.
+const TOP: i32 = 256
+
+// The border's distance from 0, in chunks. Worldgen can't read a plugin's config file but can
+// sample density functions, so the setting is a constant in a data pack:
+// `data/calxlands/worldgen/density_function/start.json`.
+fn border(ctx: WorldgenCtx) -> i32 {
+    let ok(start) = ctx.id_resolve(REGISTRY_DENSITY_FUNCTION, "calxlands:start") else return DEFAULT_START / 16
+    let ok(blocks) = ctx.worldgen_density(start, 0, 0, 0) else return DEFAULT_START / 16
+    return (i32.saturate(blocks) / 16).max(1)
+}
+
+// The first 1.17 noise cell of a chunk, along one axis. Past the border it's one that overflows.
+fn cell(chunk: i32, edge: i32) -> i32 {
+    if chunk >= edge { return CELL + (chunk - edge) * 4 }
+    if chunk < -edge { return -CELL + (chunk + edge) * 4 }
+    return chunk * 4
+}
+
+// Stage 2, `terrain`, alone: 1 << 2.
+@override("worldgen", target: "minecraft:overworld", stages: 4)
+pub fn far_lands(ctx: WorldgenCtx, op: u32, input: List<u8>) -> List<u8> ! AbiError {
+    let stage = try ctx.worldgen_stage()
+    let edge = border(ctx)
+    let cx = cell(stage.chunk_x, edge)
+    let cz = cell(stage.chunk_z, edge)
+    if cx == stage.chunk_x * 4 and cz == stage.chunk_z * 4 { return try FarLands.call_next(ctx, op, input) }
+
+    let stone = try ctx.block_state_resolve("minecraft:stone")
+    let water = try ctx.block_state_resolve("minecraft:water")
+    var sections = ChunkSection.decode_all(try ctx.worldgen_sections_read()) else fail AbiError { code: STATUS_BAD_LAYOUT }
+    let noise = Noise.new(try ctx.worldgen_raw_seed())
+    let bottom = stage.min_y
+    // Densities at the corners of cells of 4x8x4 blocks.
+    var corners: List<List<f64>> = []
+    for i in 0..5 {
+        for j in 0..5 { corners.push(noise.column(cx + i, cz + j, bottom, TOP)) }
+    }
+    for x in 0..16 {
+        for z in 0..16 {
+            let a = usize.wrap(x / 4 * 5 + z / 4)
+            let tx = f64(x % 4) / 4.0
+            let tz = f64(z % 4) / 4.0
+            for up in 0..TOP - bottom {
+                let k = usize.wrap(up / 8)
+                let ty = f64(up % 8) / 8.0
+                let near = lerp(tx, lerp(ty, corners[a][k], corners[a][k + 1]), lerp(ty, corners[a + 5][k], corners[a + 5][k + 1]))
+                let far = lerp(tx, lerp(ty, corners[a + 1][k], corners[a + 1][k + 1]), lerp(ty, corners[a + 6][k], corners[a + 6][k + 1]))
+                let state = if lerp(tz, near, far) > 0.0 {
+                    stone
+                } else if up + bottom < SEA {
+                    water
+                } else {
+                    0u32
+                }
+                sections[usize.wrap(up / 16)].states[usize.wrap((up % 16 * 16 + z) * 16 + x)] = state
+            }
+        }
+    }
+    try ctx.worldgen_sections_write(ChunkSection.encode_all(sections))
+    return []
+}

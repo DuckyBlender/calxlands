@@ -1,0 +1,4 @@
+plugin.wasm
+/package/
+*.calcite
+.DS_Store

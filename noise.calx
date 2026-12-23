@@ -1,0 +1,202 @@
+/// Minecraft 1.17's terrain noise, without the coordinate wrap that hides the Far Lands.
+module noise
+
+const SCALE: f64 = 684.412 * 0.9999999814507745
+
+/// The first 4-block cell whose noise overflows 32 bits on every seed: 2^31 / 684.412, and one more
+/// for the noise's random offset.
+pub const CELL: i32 = 3137707
+
+// `java.util.Random`.
+struct Random {
+    seed: i64
+}
+
+const MULTIPLIER: i64 = 0x5DEECE66D
+const MASK: i64 = 0xFFFFFFFFFFFF
+
+impl Random {
+    pub fn new(seed: i64) -> Random {
+        return Random { seed: (seed ^ MULTIPLIER) & MASK }
+    }
+
+    fn next(mut self, bits: i32) -> i32 {
+        self.seed = (self.seed * MULTIPLIER + 11) & MASK
+        return i32.wrap(self.seed >> (48 - bits))
+    }
+
+    pub fn below(mut self, bound: i32) -> i32 {
+        if bound & (0 - bound) == bound {
+            return i32.wrap((i64(bound) * i64(self.next(31))) >> 31)
+        }
+        loop {
+            let bits = self.next(31)
+            let value = bits % bound
+            // Java retries where `bits - value + (bound - 1)` overflows.
+            if i64(bits) - i64(value) + i64(bound) - 1 <= 2147483647 { return value }
+        }
+    }
+
+    pub fn double(mut self) -> f64 {
+        let high = i64(self.next(26)) << 27
+        return f64.nearest(high + i64(self.next(27))) / 9007199254740992.0
+    }
+}
+
+// 1.17's `Mth.floor`: truncate, saturating, then step down. Past 2^31 it saturates, which makes
+// the Far Lands; below -2^31 the step down wraps round to 2^31 - 1, as it does in Java.
+fn floor(d: f64) -> i32 {
+    let i = i32.saturate(d)
+    return if d < f64(i) { i32.wrap(i64(i) - 1) } else { i }
+}
+
+pub fn lerp(t: f64, a: f64, b: f64) -> f64 {
+    return a + t * (b - a)
+}
+
+fn clamped_lerp(a: f64, b: f64, t: f64) -> f64 {
+    if t < 0.0 { return a }
+    if t > 1.0 { return b }
+    return lerp(t, a, b)
+}
+
+const GX: [f64; 16] = [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0]
+const GY: [f64; 16] = [1.0, 1.0, -1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0]
+const GZ: [f64; 16] = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0, -1.0, 0.0, 1.0, 0.0, -1.0]
+
+fn permutation(r: mut Random) -> [u8; 256] {
+    var p: [u8; 256] = [0; 256]
+    let n: usize = 256
+    for i in 0..n { p[i] = u8.wrap(i) }
+    for i in 0..n {
+        let j = i + usize.wrap(r.below(256 - i32.wrap(i)))
+        let b = p[i]
+        p[i] = p[j]
+        p[j] = b
+    }
+    return p
+}
+
+struct Perlin {
+    xo: f64
+    yo: f64
+    zo: f64
+    p: [u8; 256]
+}
+
+fn smooth(d: f64) -> f64 {
+    return d * d * d * (d * (d * 6.0 - 15.0) + 10.0)
+}
+
+fn grad(hash: i32, x: f64, y: f64, z: f64) -> f64 {
+    let h = usize.wrap(hash & 15)
+    return GX[h] * x + GY[h] * y + GZ[h] * z
+}
+
+impl Perlin {
+    pub fn new(r: mut Random) -> Perlin {
+        let xo = r.double() * 256.0
+        let yo = r.double() * 256.0
+        let zo = r.double() * 256.0
+        return Perlin { xo: xo, yo: yo, zo: zo, p: permutation(mut r) }
+    }
+
+    fn at(self, i: i32) -> i32 {
+        return i32(self.p[usize.wrap(i & 255)])
+    }
+
+    pub fn noise(self, x: f64, y: f64, z: f64, y_scale: f64, y_max: f64) -> f64 {
+        let dx = x + self.xo
+        let dy = y + self.yo
+        let dz = z + self.zo
+        let i = floor(dx)
+        let j = floor(dy)
+        let k = floor(dz)
+        // Past 2^31 these fractions leave 0 to 1, and `smooth` blows them up: the Far Lands.
+        let fx = dx - f64(i)
+        let fy = dy - f64(j)
+        let fz = dz - f64(k)
+        var shift = 0.0
+        if y_scale != 0.0 {
+            let limit = if y_max >= 0.0 and y_max < fy { y_max } else { fy }
+            shift = f64(floor(limit / y_scale + f64(1.0e-7f32))) * y_scale
+        }
+        let gy = fy - shift
+        let l = self.at(i)
+        let m = self.at(i32.wrap(i64(i) + 1))
+        // Only the low byte of a lattice coordinate counts, so take it before adding.
+        let jl = j & 255
+        let kl = k & 255
+        let n = self.at(l + jl)
+        let o = self.at(l + jl + 1)
+        let q = self.at(m + jl)
+        let r = self.at(m + jl + 1)
+        let sx = smooth(fx)
+        let sy = smooth(fy)
+        let sz = smooth(fz)
+        let near = lerp(sy,
+            lerp(sx, grad(self.at(n + kl), fx, gy, fz), grad(self.at(q + kl), fx - 1.0, gy, fz)),
+            lerp(sx, grad(self.at(o + kl), fx, gy - 1.0, fz), grad(self.at(r + kl), fx - 1.0, gy - 1.0, fz)))
+        let far = lerp(sy,
+            lerp(sx, grad(self.at(n + kl + 1), fx, gy, fz - 1.0), grad(self.at(q + kl + 1), fx - 1.0, gy, fz - 1.0)),
+            lerp(sx, grad(self.at(o + kl + 1), fx, gy - 1.0, fz - 1.0), grad(self.at(r + kl + 1), fx - 1.0, gy - 1.0, fz - 1.0)))
+        return lerp(sz, near, far)
+    }
+}
+
+// `count` octaves, the first with the highest frequency.
+fn octaves(r: mut Random, count: i32) -> List<Perlin> {
+    var out: List<Perlin> = []
+    for _ in 0..count { out.push(Perlin.new(mut r)) }
+    return out
+}
+
+pub struct Noise {
+    min: List<Perlin>
+    max: List<Perlin>
+    main: List<Perlin>
+}
+
+impl Noise {
+    pub fn new(seed: i64) -> Noise {
+        var r = Random.new(seed)
+        let min = octaves(mut r, 16)
+        let max = octaves(mut r, 16)
+        return Noise { min: min, max: max, main: octaves(mut r, 8) }
+    }
+
+    /// Densities 8 blocks apart from `bottom` to `top`, at the corner of a cell. Above 0 is stone.
+    /// 1.17 also adds each biome's height, but overflowed noise is so large that it never shows.
+    pub fn column(self, cx: i32, cz: i32, bottom: i32, top: i32) -> List<f64> {
+        var out: List<f64> = []
+        for i in 0..(top - bottom) / 8 + 1 {
+            let y = i + bottom / 8
+            // Open sky at the top, solid ground at the bottom.
+            let d = clamped_lerp(-10.0, self.blended(f64(cx), f64(y), f64(cz)), f64(top / 8 - y) / 3.0)
+            out.push(clamped_lerp(15.0, d, f64(i) / 3.0))
+        }
+        return out
+    }
+
+    fn blended(self, x: f64, y: f64, z: f64) -> f64 {
+        let xz = SCALE / 80.0
+        let ys = SCALE / 160.0
+        var m = 0.0
+        var o = 1.0
+        for p in self.main {
+            m += p.noise(x * xz * o, y * ys * o, z * xz * o, ys * o, y * ys * o) / o
+            o /= 2.0
+        }
+        let q = (m / 10.0 + 1.0) / 2.0
+        var lo = 0.0
+        var hi = 0.0
+        o = 1.0
+        for i in 0..16usize {
+            let e = SCALE * o
+            if q < 1.0 { lo += self.min[i].noise(x * e, y * e, z * e, e, y * e) / o }
+            if q > 0.0 { hi += self.max[i].noise(x * e, y * e, z * e, e, y * e) / o }
+            o /= 2.0
+        }
+        return clamped_lerp(lo, hi, q)
+    }
+}
