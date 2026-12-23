@@ -1,6 +1,6 @@
 id = "calxlands"
 name = "Calxlands"
-version = "1.0.0"
+version = "1.0.1"
 api_version = "1.0"
 capabilities = ["providers"]
 
@@ -8,7 +8,8 @@ capabilities = ["providers"]
 summary = "The Minecraft Far Lands: real 1.17 terrain noise under modern biomes, at the original distance or as close as you like."
 category = "world"
 tags = ["far-lands", "worldgen", "terrain", "vanilla-client"]
-notes = "First release, ported from the FarLands plugin for Paper."
+notes = "Ported from the FarLands plugin for Paper. Licensed under Apache 2.0."
+license = "Apache-2.0"
 source = "https://github.com/DuckyBlender/calxlands"
 description_file = "assets/description.md"
 

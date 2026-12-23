@@ -51,3 +51,7 @@ calcite --pack-plugin package/calxlands
 ```
 
 This writes `package/calxlands.calcite`.
+
+## License
+
+[Apache 2.0](LICENSE)
