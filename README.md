@@ -10,9 +10,11 @@ Calxlands uses Minecraft 1.17's terrain noise without the fix that hid the Far L
 - Works with ordinary Minecraft clients
 - Runs sandboxed as WebAssembly
 
+**[Download calxlands.calcite](https://github.com/DuckyBlender/calxlands/releases/latest/download/calxlands.calcite)**
+
 ## Install
 
-Build `calxlands.calcite` as described below, put it in the server's `plugins/` folder and restart. Use a new world, or go somewhere new: chunks that already exist don't change.
+Put `calxlands.calcite` in the server's `plugins/` folder and restart. Use a new world, or go somewhere new: chunks that already exist don't change.
 
 ## Config
 
